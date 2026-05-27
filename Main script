@@ -1,0 +1,519 @@
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local UserInputService = game:GetService("UserInputService")
+local CoreGui = game:GetService("CoreGui")
+local TweenService = game:GetService("TweenService")
+local SoundService = game:GetService("SoundService")
+local Player = Players.LocalPlayer
+local Camera = Workspace.CurrentCamera
+
+print("=========================================")
+print("[SOLARA V14.8]: A-60 Delete Fix & Loop Hide Siren Active!")
+print("=========================================")
+
+_G.A60_KillCount = _G.A60_KillCount or 0
+_G.AutoPilotActive = false
+_G.EspHighlightsActive = true
+_G.CustomKModeActive = false
+
+local isMobileLayout = false
+if UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled then
+    isMobileLayout = true
+end
+
+local ExecutorDatabase = {
+    ["solara"] = "GOOD/MID (Level 3-4)",
+    ["velocity"] = "GOOD/MID (Level 3-4)",
+    ["sirhurt"] = "GOOD/MID (Level 3-4)",
+    ["vegax"] = "GOOD/MID (Mobile Level 4-5)",
+    ["vega x"] = "GOOD/MID (Mobile Level 4-5)",
+    ["cryptic"] = "OUTDATED (Mobile Level 0 - CRITICAL)",
+    ["madium"] = "EXCELLENT (Level 7)",
+    ["delta"] = "EXCELLENT (Mobile Level 7)",
+    ["codex"] = "EXCELLENT (Mobile Level 7)",
+    ["wave"] = "He needs water (Level 8-9)",
+    ["synapse"] = "ELITE (Level 8)",
+    ["seliware"] = "ELITE (Level 8)",
+    ["volt"] = "ELITE (Level 8)",
+    ["potassium"] = "ELITE (Level 8)"
+}
+
+local LockerKeywords = {
+    ["locker"] = true, ["cabinet"] = true, ["hide"] = true, ["fake"] = true, ["hidelocker"] = true
+}
+
+local initSound = Instance.new("Sound")
+initSound.SoundId = "rbxassetid://137402801272072"
+initSound.Volume = 0.4
+initSound.Parent = SoundService
+initSound:Play()
+
+local MenuOpenSound = Instance.new("Sound")
+MenuOpenSound.SoundId = "rbxassetid://111223777734727"
+MenuOpenSound.Volume = 0.3 
+MenuOpenSound.Parent = SoundService
+
+local MenuCloseSound = Instance.new("Sound")
+MenuCloseSound.SoundId = "rbxassetid://74766266183741"
+MenuCloseSound.Volume = 0.3 
+MenuCloseSound.Parent = SoundService
+
+local KModeOnSound = Instance.new("Sound")
+KModeOnSound.SoundId = "rbxassetid://131014778024287"
+KModeOnSound.Volume = 0.4
+KModeOnSound.Parent = SoundService
+
+local KModeOffSound = Instance.new("Sound")
+KModeOffSound.SoundId = "rbxassetid://111223777734727"
+KModeOffSound.Volume = 0.4
+KModeOffSound.Parent = SoundService
+
+local A120_DetectedSound1 = Instance.new("Sound")
+A120_DetectedSound1.SoundId = "rbxassetid://130017098772572"
+A120_DetectedSound1.Volume = 1.2
+A120_DetectedSound1.Parent = SoundService
+
+local A120_DetectedSound2 = Instance.new("Sound")
+A120_DetectedSound2.SoundId = "rbxassetid://131014778024287"
+A120_DetectedSound2.Volume = 0.2
+A120_DetectedSound2.Parent = SoundService
+
+local A120_OfflineSound = Instance.new("Sound")
+A120_OfflineSound.SoundId = "rbxassetid://3422389728"
+A120_OfflineSound.Volume = 1.2
+A120_OfflineSound.Parent = SoundService
+
+-- 🚨 НОВЫЙ СИСТЕМНЫЙ ЗВУК ТРЕВОГИ ДЛЯ ХАЙДА (LOOPING)
+local HideLoopSiren = Instance.new("Sound")
+HideLoopSiren.SoundId = "rbxassetid://140047654906018"
+HideLoopSiren.Volume = 0.7
+HideLoopSiren.Looped = true
+HideLoopSiren.Parent = SoundService
+
+local function PlayInstantSound(soundObject)
+    if not soundObject or not soundObject.SoundId then return end
+    task.spawn(function()
+        local clone = soundObject:Clone()
+        clone.Parent = SoundService
+        clone:Play()
+        clone.Ended:Connect(function()
+            clone:Destroy()
+        end)
+    end)
+end
+
+local lastA120State = "offline" 
+local activeMonsterInstance = nil 
+
+local function DetectAndRankExecutor()
+    local execName = "Unknown Executor"
+    local execRank = "MID"
+    if identifyexecutor then
+        local success, result = pcall(identifyexecutor)
+        if success and result then execName = tostring(result) end
+    elseif SOLARAINJECTOR then execName = "Solara"
+    end
+    local cleanName = execName:lower()
+    local foundRank = ExecutorDatabase[cleanName]
+    if foundRank then execRank = foundRank end
+    return execName, execRank
+end
+
+local currentExecName, currentExecRank = DetectAndRankExecutor()
+
+local function ClearOnlyLockerHighlights()
+    for _, obj in pairs(Workspace:GetDescendants()) do
+        local h3 = obj:FindFirstChild("GlobalLockerHighlight")
+        if h3 then h3:Destroy() end
+    end
+end
+
+local function tp(pos)
+    local ch = Player.Character if not ch then return end
+    local r = ch:FindFirstChild("HumanoidRootPart") local hum = ch:FindFirstChild("Humanoid")
+    if not r or not hum then return end
+    pcall(function()
+        local vt = Instance.new("VehicleSeat") 
+        vt.Size, vt.Transparency, vt.CanCollide, vt.Anchored, vt.CFrame = Vector3.new(1,1,1), 1, false, true, r.CFrame 
+        vt.Parent = Workspace vt:Sit(hum) task.wait(0.02) r.Anchored = true 
+        vt.CFrame, r.CFrame = CFrame.new(pos), CFrame.new(pos) 
+        task.wait(0.04) r.Anchored = false vt:Destroy() hum:ChangeState(Enum.HumanoidStateType.Running)
+    end)
+end
+
+local function hi(o, cl, transparency, n)
+    if o and not o:FindFirstChild(n) then
+        local hg = Instance.new("Highlight", o)
+        hg.Name = n hg.Adornee = o hg.FillColor = cl
+        hg.OutlineColor = Color3.fromRGB(255, 255, 255)
+        hg.FillTransparency = transparency hg.Parent = o
+    end
+end
+
+local A60Label = nil
+local A120Label = nil
+
+function StartMainCheatEngine()
+    local ScreenGui = CoreGui:FindFirstChild("EntityCounterGui") if ScreenGui then ScreenGui:Destroy() end
+
+    ScreenGui = Instance.new("ScreenGui", CoreGui) ScreenGui.Name = "EntityCounterGui" ScreenGui.ResetOnSpawn = false
+
+    local MainFrame = Instance.new("Frame", ScreenGui)
+    MainFrame.Name = "MainFrame"
+    MainFrame.Size = UDim2.new(0, 150, 0, 68) 
+    MainFrame.Position = UDim2.new(0, 20, 0, 20)
+    MainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 20)
+    MainFrame.BackgroundTransparency = 0.25
+    MainFrame.BorderSizePixel = 0
+    
+    local UICorner = Instance.new("UICorner", MainFrame) UICorner.CornerRadius = UDim.new(0, 8)
+    local UIStroke = Instance.new("UIStroke", MainFrame) UIStroke.Thickness, UIStroke.Color = 1.5, Color3.fromRGB(255, 110, 0)
+    UIStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+    
+    local UIListLayout = Instance.new("UIListLayout", MainFrame) UIListLayout.SortOrder, UIListLayout.Padding = Enum.SortOrder.LayoutOrder, UDim.new(0, 2)
+    local HeaderPadding = Instance.new("Frame", MainFrame) HeaderPadding.Size, HeaderPadding.BackgroundTransparency, HeaderPadding.LayoutOrder = UDim2.new(1, 0, 0, 4), 1, 0
+
+    local function CreateHudLine(name, color, order)
+        local Label = Instance.new("TextLabel", MainFrame)
+        Label.Name, Label.Size, Label.BackgroundTransparency, Label.Font, Label.TextSize, Label.TextColor3, Label.TextXAlignment, Label.LayoutOrder = name, UDim2.new(1, -15, 0, 26), 1, Enum.Font.GothamBold, 12, color, Enum.TextXAlignment.Left, order
+        local Padding = Instance.new("UIPadding", Label) Padding.PaddingLeft = UDim.new(0, 12)
+        return Label
+    end
+
+    A60Label = CreateHudLine("A60Label", Color3.fromRGB(255, 60, 60), 1)
+    A120Label = CreateHudLine("A120Label", Color3.fromRGB(255, 140, 0), 2)
+
+    A60Label.Text = "💀  A-60  -  " .. tostring(_G.A60_KillCount or 0)
+    A120Label.Text = "💥  A-120  -  Offline"
+
+    task.spawn(function()
+        while true do
+            local pulseDown = TweenService:Create(UIStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = Color3.fromRGB(130, 50, 0)})
+            local pulseUp = TweenService:Create(UIStroke, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Color = Color3.fromRGB(255, 120, 0)})
+            pulseDown:Play() task.wait(1.2)
+            pulseUp:Play() task.wait(1.2)
+        end
+    end)
+
+    local InfoFrame = Instance.new("Frame", ScreenGui)
+    InfoFrame.Name, InfoFrame.Size, InfoFrame.Position, InfoFrame.BackgroundColor3, InfoFrame.BackgroundTransparency, InfoFrame.BorderSizePixel = "InfoFrame", UDim2.new(0, 420, 0, 48), UDim2.new(0.5, -210, 0.88, 0), Color3.fromRGB(10, 10, 15), 0.4, 0
+    local InfoCorner = Instance.new("UICorner", InfoFrame) InfoCorner.CornerRadius = UDim.new(0, 6)
+    local InfoStroke = Instance.new("UIStroke", InfoFrame) InfoStroke.Thickness, InfoStroke.ApplyStrokeMode, InfoStroke.Color = 1, Enum.ApplyStrokeMode.Border, Color3.fromRGB(255, 110, 0)
+
+    local TextV = Instance.new("TextLabel", InfoFrame) TextV.Size, TextV.Position, TextV.BackgroundTransparency, TextV.Font, TextV.TextSize = UDim2.new(1, 0, 0.5, 0), UDim2.new(0, 0, 0, 2), 1, Enum.Font.GothamBold, 12
+    local TextL = Instance.new("TextLabel", InfoFrame) TextL.Size, TextL.Position, TextL.BackgroundTransparency, TextL.Font, TextL.TextSize = UDim2.new(1, 0, 0.5, 0), UDim2.new(0, 0, 0.5, -2), 1, Enum.Font.Gotham, 11
+
+    if isMobileLayout then
+        TextV.TextColor3, TextV.Text, TextL.TextColor3, TextL.Text = Color3.fromRGB(255, 255, 255), "Using [" .. currentExecName .. "] on Mobile - " .. currentExecRank, Color3.fromRGB(220, 220, 220), "Hotkeys are limited. Requires keyboard configuration layout."
+    else
+        TextV.TextColor3, TextV.Text, TextL.TextColor3, TextL.Text = Color3.fromRGB(255, 255, 255), "You using [" .. currentExecName .. "] - " .. currentExecRank, Color3.fromRGB(200, 200, 200), "Press [ L ] on keyboard to toggle Interactive Hotkeys layout menu."
+    end
+
+    local function ShowNotify(title, subtitle, strokeColor)
+        local NotifyFrame = Instance.new("Frame", ScreenGui)
+        NotifyFrame.Size, NotifyFrame.Position, NotifyFrame.BackgroundColor3, NotifyFrame.BackgroundTransparency, NotifyFrame.BorderSizePixel = UDim2.new(0, 320, 0, 48), UDim2.new(0.5, -160, 0.75, 0), Color3.fromRGB(12, 12, 16), 0.3, 0
+        local NC = Instance.new("UICorner", NotifyFrame) NC.CornerRadius = UDim.new(0, 6)
+local NS = Instance.new("UIStroke", NotifyFrame) NS.Thickness, NS.Color, NS.ApplyStrokeMode = 1, strokeColor, Enum.ApplyStrokeMode.Border
+local T1 = Instance.new("TextLabel", NotifyFrame) T1.Size, T1.Position, T1.BackgroundTransparency, T1.Font, T1.TextSize, T1.TextColor3, T1.Text = UDim2.new(1, 0, 0.5, 0), UDim2.new(0, 0, 0, 2), 1, Enum.Font.GothamBold, 12, Color3.fromRGB(255,255,255), title
+local T2 = Instance.new("TextLabel", NotifyFrame) T2.Size, T2.Position, T2.BackgroundTransparency, T2.Font, T2.TextSize, T2.TextColor3, T2.Text = UDim2.new(1, 0, 0.5, 0), UDim2.new(0, 0, 0.5, -2), 1, Enum.Font.Gotham, 11, Color3.fromRGB(200,200,200), subtitle
+task.spawn(function()
+task.wait(2.5) local tInf = TweenInfo.new(0.5, Enum.EasingStyle.Linear)
+TweenService:Create(NotifyFrame, tInf, {BackgroundTransparency = 1}):Play()
+TweenService:Create(NS, tInf, {Transparency = 1}):Play()
+TweenService:Create(T1, tInf, {TextTransparency = 1}):Play()
+TweenService:Create(T2, tInf, {TextTransparency = 1}):Play()
+task.wait(0.5) NotifyFrame:Destroy()
+end)
+end
+task.spawn(function()
+task.wait(6.0) local tweenInfo = TweenInfo.new(1.0, Enum.EasingStyle.Linear, Enum.EasingDirection.Out)
+TweenService:Create(InfoFrame, tweenInfo, {BackgroundTransparency = 1}):Play()
+TweenService:Create(InfoStroke, tweenInfo, {Transparency = 1}):Play()
+TweenService:Create(TextV, tweenInfo, {TextTransparency = 1}):Play()
+TweenService:Create(TextL, tweenInfo, {TextTransparency = 1}):Play()
+task.wait(1.0) InfoFrame:Destroy()
+end)
+local HelpMenu = Instance.new("Frame", ScreenGui)
+HelpMenu.Name = "HelpMenu"
+HelpMenu.Size = UDim2.new(0, 290, 0, 162)
+HelpMenu.Position = UDim2.new(0.5, -145, 0.4, 0)
+HelpMenu.BackgroundColor3 = Color3.fromRGB(12, 12, 18)
+HelpMenu.BackgroundTransparency = 1
+HelpMenu.BorderSizePixel = 0
+HelpMenu.Visible = false
+local HelpCorner = Instance.new("UICorner", HelpMenu) HelpCorner.CornerRadius = UDim.new(0, 8)
+local HelpStroke = Instance.new("UIStroke", HelpMenu) HelpStroke.Thickness, HelpStroke.Color, HelpStroke.ApplyStrokeMode = 1.5, Color3.fromRGB(0, 200, 255), Enum.ApplyStrokeMode.Border
+HelpStroke.Transparency = 1
+local HelpList = Instance.new("UIListLayout", HelpMenu)
+HelpList.SortOrder = Enum.SortOrder.LayoutOrder
+HelpList.Padding = UDim.new(0, 4)
+HelpList.FillDirection = Enum.FillDirection.Vertical
+HelpList.HorizontalAlignment = Enum.HorizontalAlignment.Center
+local menuTextLabels = {}
+local function AddMenuLine(text, color, order)
+local Line = Instance.new("TextLabel", HelpMenu)
+Line.Size = UDim2.new(1, -20, 0, 24)
+Line.BackgroundTransparency = 1
+Line.Font = Enum.Font.Code
+Line.TextSize = 11
+Line.TextColor3 = color
+Line.Text = text
+Line.TextTransparency = 1
+Line.LayoutOrder = order
+Line.TextXAlignment = Enum.TextXAlignment.Center
+table.insert(menuTextLabels, Line)
+return Line
+end
+AddMenuLine("--- HOTKEYS GUIDE LAYOUT ---", Color3.fromRGB(0, 200, 255), 1)
+AddMenuLine("[CTRL + CLICK] : Wall-Bypass TP to mouse", Color3.fromRGB(255, 255, 255), 2)
+AddMenuLine("[CTRL + F] : Snap 5 studs to Door", Color3.fromRGB(255, 255, 255), 3)
+AddMenuLine("[CTRL + Q] : Toggle ESP Highlights", Color3.fromRGB(80, 255, 80), 4)
+AddMenuLine("[CTRL + K] : Toggle Mod (OFF - Recommended)", Color3.fromRGB(255, 80, 80), 5)
+AddMenuLine("[CTRL + G] : Toggle 1s Autopilot [W.I.P]", Color3.fromRGB(255, 200, 0), 6)
+task.spawn(function()
+while true do
+task.wait(1.0)
+pcall(function()
+local char = Player.Character
+if char and char:FindFirstChild("HumanoidRootPart") then
+local hrp = char.HumanoidRootPart
+local light = hrp:FindFirstChild("SafeClientLight") or Instance.new("PointLight")
+light.Name = "SafeClientLight"
+light.Shadows = false
+light.Range = 999
+light.Brightness = 1
+light.Parent = hrp
+end
+end)
+end
+end)
+task.spawn(function()
+while true do
+task.wait(1.0) local char = Player.Character
+local hum = char and char:FindFirstChild("Humanoid")
+if hum then pcall(function() hum.MaxHealth, hum.Health = 1000000000, 1000000000 end) end
+end
+end)
+local function FindClosestAheadDoor(rootPart)
+local targetDoor = nil local shortestDistance = 70 local playerLookDirection = rootPart.CFrame.LookVector
+for _, door in pairs(Workspace:GetDescendants()) do
+if door:IsA("BasePart") and door.Name == "door" then
+local parent = door.Parent local pName = parent and parent.Name:lower() or ""
+local isLocker = false
+for word, _ in pairs(LockerKeywords) do if pName:find(word) then isLocker = true break end end
+if not isLocker then
+local vectorToDoor = (door.Position - rootPart.Position)
+local dist = vectorToDoor.magnitude local isAhead = playerLookDirection:Dot(vectorToDoor.Unit) > -0.5
+if isAhead and dist > 4 and dist <= shortestDistance then shortestDistance, targetDoor = dist, door end
+end
+end
+end
+return targetDoor
+end
+local isTweening = false
+local lastTpClickTime = 0
+local lastLClickTime = 0
+UserInputService.InputBegan:Connect(function(i, g)
+if g then return end
+if i.KeyCode == Enum.KeyCode.L then
+local currentClock = os.clock()
+if (currentClock - lastLClickTime) < 0.6 or isTweening then return end
+lastLClickTime = currentClock
+isTweening = true
+local tweenTime = 0.3
+if not HelpMenu.Visible then
+if not MenuOpenSound.IsPlaying then MenuOpenSound:Play() end
+HelpMenu.Visible = true
+HelpMenu.Position = UDim2.new(0.5, -145, 0.43, 0)
+HelpMenu.BackgroundTransparency = 1
+HelpStroke.Transparency = 1
+local t1 = TweenService:Create(HelpMenu, TweenInfo.new(tweenTime, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Position = UDim2.new(0.5, -145, 0.4, 0), BackgroundTransparency = 0.15})
+local t2 = TweenService:Create(HelpStroke, TweenInfo.new(tweenTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {Transparency = 0})
+t1:Play() t2:Play()
+for _, label in pairs(menuTextLabels) do
+TweenService:Create(label, TweenInfo.new(tweenTime, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {TextTransparency = 0}):Play()
+end
+t1.Completed:Connect(function() isTweening = false end)
+else
+if not MenuCloseSound.IsPlaying then MenuCloseSound:Play() end
+local t1 = TweenService:Create(HelpMenu, TweenInfo.new(tweenTime - 0.05, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Position = UDim2.new(0.5, -145, 0.43, 0), BackgroundTransparency = 1})
+local t2 = TweenService:Create(HelpStroke, TweenInfo.new(tweenTime - 0.05, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {Transparency = 1})
+t1:Play() t2:Play()
+for _, label in pairs(menuTextLabels) do
+TweenService:Create(label, TweenInfo.new(tweenTime - 0.05, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {TextTransparency = 1}):Play()
+end
+t1.Completed:Connect(function()
+HelpMenu.Visible = false
+isTweening = false
+end)
+end
+return
+end
+local ch = Player.Character local rootPart = ch and ch:FindFirstChild("HumanoidRootPart")
+if not rootPart then return end
+local isControlPressed = UserInputService:IsKeyDown(Enum.KeyCode.LeftControl) or UserInputService:IsKeyDown(Enum.KeyCode.RightControl)
+if isControlPressed then
+if i.KeyCode == Enum.KeyCode.K then
+_G.CustomKModeActive = not _G.CustomKModeActive
+if _G.CustomKModeActive then
+PlayInstantSound(KModeOnSound)
+ShowNotify("OVERLORD CUSTOM MOD", "Status: ON (Use with caution)", Color3.fromRGB(0, 255, 100))
+else
+PlayInstantSound(KModeOffSound)
+ShowNotify("OVERLORD CUSTOM MOD", "Status: OFF (Recommended state)", Color3.fromRGB(255, 80, 80))
+end
+return
+end
+if i.UserInputType == Enum.UserInputType.MouseButton1 then
+local currentTime = os.clock()
+if (currentTime - lastTpClickTime) >= 0.3 then
+local m = Player:GetMouse()
+if m.Hit then
+lastTpClickTime = currentTime
+tp(Vector3.new(m.Hit.Position.X, rootPart.Position.Y, m.Hit.Position.Z))
+end
+end
+return
+end
+if i.KeyCode == Enum.KeyCode.F then
+local td = FindClosestAheadDoor(rootPart)
+if td then
+local dir = (rootPart.Position - td.Position).Unit if dir.magnitude == 0 then dir = Vector3.new(0,0,1) end
+tp(td.Position + (dir * 4) + Vector3.new(0, 1, 0))
+end
+return
+end
+end
+end)
+-- =======================================================
+-- ЖЕСТКОЕ ГЛОБАЛЬНОЕ УДАЛЕНИЕ A-60 И MONSTER PART
+-- =======================================================
+Workspace.DescendantAdded:Connect(function(obj)
+-- Перехватываем спавн A-120/monster2 для радара
+if obj.Name == "monster2" or obj.Name == "A-120" then
+activeMonsterInstance = obj
+ShowNotify("⚠️ ENTITY DETECTED!", "A-120 has entered the sector. Prepare to hide!", Color3.fromRGB(255, 50, 50))
+if lastA120State ~= "detected" then
+lastA120State = "detected"
+PlayInstantSound(A120_DetectedSound1)
+PlayInstantSound(A120_DetectedSound2)
+MainFrame.Position = UDim2.new(0, 25, 0, 20)
+TweenService:Create(MainFrame, TweenInfo.new(0.15, Enum.EasingStyle.Elastic, Enum.EasingDirection.Out), {Position = UDim2.new(0, 20, 0, 20)}):Play()
+end
+for _, cabinet in pairs(Workspace:GetDescendants()) do
+if cabinet:IsA("BasePart") then
+local cName = cabinet.Name:lower()
+local pName = cabinet.Parent and cabinet.Parent.Name:lower() or ""
+local isLocker = false
+for word, _ in pairs(LockerKeywords) do
+if cName:find(word) or pName:find(word) then isLocker = true break end
+end
+if isLocker then hi(cabinet, Color3.fromRGB(0, 255, 100), 0.7, "GlobalLockerHighlight") end
+end
+end
+end
+-- 🛡 ПОЛНОЕ УНИЧТОЖЕНИЕ А-60 И ЛЮБЫХ ЕГО КОМПОНЕНТОВ (МОДЕЛЕЙ И ПАРТОВ)
+local n = obj.Name:lower()
+if n == "monster" or n == "monster part" or n:find("a-60") or n:find("monster2") == false and n:find("monster") then
+task.spawn(function()
+pcall(function()
+_G.A60_KillCount = (_G.A60_KillCount or 0) + 1
+if A60Label then A60Label.Text = "💀 A-60 - " .. tostring(_G.A60_KillCount) end
+-- Если это BasePart, делаем невидимым перед дестроем для безопасности рендера
+if obj:IsA("BasePart") then
+obj.CanCollide, obj.Transparency, obj.Size = false, 1, Vector3.new(0,0,0)
+end
+obj:Destroy()
+end)
+end)
+end
+if obj and obj:IsA("BasePart") and _G.EspHighlightsActive then
+local playerRoot = Player.Character and Player.Character:FindFirstChild("HumanoidRootPart")
+if playerRoot then
+local dist = (obj.Position - playerRoot.Position).magnitude
+if dist <= 70 then
+local nLow = obj.Name:lower()
+if obj.Name == "door" then hi(obj, Color3.fromRGB(255, 255, 255), 0.7, "GlobalDoorHighlight") end
+if nLow:find("battery") or nLow:find("батарейка") then hi(obj, Color3.fromRGB(0, 255, 0), 0.7, "GlobalBatteryHighlight") end
+end
+end
+end
+end)
+Workspace.DescendantRemoving:Connect(function(obj)
+if obj == activeMonsterInstance then
+activeMonsterInstance = nil
+task.wait(1.0)
+if not activeMonsterInstance then
+if HideLoopSiren.IsPlaying then HideLoopSiren:Stop() end -- Тушим сирену при уходе монстра
+if A120Label then
+A120Label.TextColor3 = Color3.fromRGB(255, 140, 0)
+A120Label.Text = "💥 A-120 - Offline"
+end
+if lastA120State == "detected" then PlayInstantSound(A120_OfflineSound) end
+lastA120State = "offline"
+ClearOnlyLockerHighlights()
+end
+end
+end)
+-- ВЫСОКОСКОРОСТНОЙ ПОТОК РАСЧЁТА ДИСТАНЦИИ С LOOPING СИРЕНОЙ ТРЕВОГИ
+task.spawn(function()
+while true do
+task.wait(0.1)
+local char = Player.Character
+local root = char and char:FindFirstChild("HumanoidRootPart")
+if root and activeMonsterInstance and activeMonsterInstance:IsDescendantOf(Workspace) then
+local targetPart = activeMonsterInstance:FindFirstChild("Head")
+or activeMonsterInstance:FindFirstChildWhichIsA("BasePart", true)
+or (activeMonsterInstance:IsA("BasePart") and activeMonsterInstance)
+if targetPart and A120Label then
+local dynamicDist = (targetPart.Position - root.Position).Magnitude
+if dynamicDist <= 55 then
+-- ВРУБАЕМ ЗАЦИКЛЕННУЮ СИРЕНУ 45 STUDS (ГРОМКОСТЬ 0.7)
+if not HideLoopSiren.IsPlaying then
+HideLoopSiren:Play()
+end
+A120Label.TextColor3 = Color3.fromRGB(255, 0, 0)
+A120Label.Text = "⚠️ HIDE!!! [" .. math.floor(dynamicDist) .. " studs]"
+else
+-- Дистанция больше 55 -> Выключаем сирену, studs продолжают идти плавно вниз
+if HideLoopSiren.IsPlaying then
+HideLoopSiren:Stop()
+end
+                        A120Label.TextColor3 = Color3.fromRGB(255, 50, 50)
+                        A120Label.Text = "👻  A-120  -  " .. math.floor(dynamicDist) .. " studs"
+                    end
+                end
+            else
+                -- Если монстр исчез с карты, принудительно глушим сирену HIDE
+                if HideLoopSiren.IsPlaying then
+                    HideLoopSiren:Stop()
+                end
+            end
+        end
+    end)
+end
+
+-- Мгновенный финал и запуск всего чит-движка
+StartMainCheatEngine()
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+-- script = really good ("print helloworld!")
+-- popularity = crazy
+-- bypass anti-cheat = true
+-- performance = 10000 fps
